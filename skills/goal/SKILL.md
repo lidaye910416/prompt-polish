@@ -116,9 +116,18 @@ allowed-tools: Bash(pbpaste), Bash(pbcopy), Bash(cat *), Bash(python3 ${CLAUDE_P
 
 ## 7. 校验并复制（顺序不可颠倒）
 
+Bash 工具不跨调用保留变量，`$POLISHED` 这类名字不存在——必须在**同一条命令里**用 heredoc 赋值，再校验、复制：
+
 ```bash
+POLISHED=$(cat <<'PPEOF'
+<!-- polished-by: prompt-polish mode=goal v1 -->
+（产物全文，照 §5 的骨架）
+PPEOF
+)
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check.py <<< "$POLISHED" && pbcopy <<< "$POLISHED"
 ```
+
+定界符 `PPEOF` 在产物里出现就换一个。
 
 `${CLAUDE_PLUGIN_ROOT}` 在 SKILL.md 正文和 `allowed-tools` 里都会展开（官方文档明载），所以这条不需要用户批准，而且不依赖插件装在哪。
 

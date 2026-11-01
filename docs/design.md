@@ -58,12 +58,17 @@
 
 ```
 agent(prompt, {label, phase, schema, model, effort, isolation, agentType})
-pipeline(items, stage1, stage2, ...)   // 线性 stage，逐 item 独立，stage 间无 barrier
+pipeline(items, stage1, stage2, ...)   // 跨 stage 共享同一批 items，逐 item 独立，stage 间无 barrier
 parallel([...thunks])                  // barrier，等齐所有
-args / budget{total, spent, remaining} / log() / phase()
+workflow(nameOrRef, args?)             // 内嵌另一个 workflow，只嵌一层。v1 不用
+args / budget{total, spent(), remaining()} / log() / phase()
 ```
 
 约束：并发上限 `min(16, cpus-2)`；agent 总数上限 1000；单次调用最多 4096 项；沙箱 JS 无 `Date.now()`、无 `Math.random()`、无 fs、无 Node API；`meta` 必须是 **PURE LITERAL**。
+
+**`budget` 是 token 预算，不是 agent 数**——`total` 取自用户的 `+500k` 类指令，没设时 `total = null`、`remaining()` 是 `Infinity`；`spent()` / `remaining()` 是方法不是字段。agent 数量上限另有 1000 硬顶，**没有 `agents_max` 原语**，规模守卫只能用普通 JS 计数器写。
+
+**`pipeline` 不是单个 stage 的形状**——它拿**同一批** items 过多个 stage 回调（回调收 `(prevResult, originalItem, index)`）。items 由上游产物决定时，正确形态是 `parallel` 收齐 → 汇总 → 再 `parallel` 的 barrier 链。
 
 **`depends_on` 不是原语**——把二进制内嵌的 Workflow 工具描述（27,538 字符）整段抽出，`depends_on` 出现 **0** 次。只有 `pipeline`（线性）和 `parallel`（barrier）两个组合原语，**带 fan-in 的 DAG 不可表达**。因此模式2 规格不声明 DAG，改用线性 `stages`。
 
@@ -285,9 +290,10 @@ claude plugin init prompt-polish --with skills --description "..."
 
 ### 7.1 输出：`workflow-spec/v1`
 
-单个 yaml 围栏块，第一行版本标记（自己的 eval 能断言格式，将来改版也能提示用户"升级你的旧规格"）。
+第一行版本标记 + **裸 YAML**（自己的 eval 能断言格式，将来改版也能提示用户"升级你的旧规格"）。**不要 yaml 围栏**——围栏本身就是反引号，撞 §7.4 禁令。下面这块围栏只是本文件的展示，不是产物的一部分。
 
-```yaml
+````
+<!-- polished-by: prompt-polish mode=flow v1 -->
 # workflow-spec/v1
 
 goal: |                     # 目标，一句话
@@ -300,45 +306,63 @@ args:                       # 全局；same script + same args → 100% cache hi
   as_of: "2026-10"          # 沙箱无 Date.now()，时间截止必须显式传
   coverage_cap: 18
 
-phases: [枚举, 深读, 汇总, 对抗校验]   # 与 meta.phases[].title 和 phase(title) 逐字一致
+phases: [枚举, 深读, 对抗校验]   # = stages[].name 按顺序，再加 verification 的阶段名（mode 为 none 时省略）；与 meta.phases[].title 逐字一致
 
-stages:                     # 线性 stage 链（不用 DAG——见 §2.3）
-  - name: 枚举
-    shape: parallel         # parallel | pipeline
-    items:
-      - id: scan-oss        # → opts.label；也是去重键 + journal 定位键
-        effort: low         # → agent({effort})
-        isolation: worktree # → agent({isolation})，仅当该 item 会写文件
+stages:                     # 线性 stage 链（不用 DAG——见 §2.3）。stage 之间默认 barrier
+  - name: 枚举              # → meta.phases[].title 与 agent({phase})，两处同名
+    effort: low             # 本 stage 全部 item 的默认 effort
+    items:                  # 静态清单。与 items_from 二选一
+      - id: scan-oss        # → opts.label；也是去重键
+        effort: low         # 覆盖 stage 级
+        isolation: worktree # 仅当与同批并行 item 会改同一批文件时才写
         prompt: |           # → agent() 第一参数
         schema:             # → agent({schema})，必须是真 JSON Schema：根 type:'object'，required ⊆ properties
           type: object
           properties: { items: { type: array, items: { type: object } } }
           required: [items]
   - name: 深读
-    shape: pipeline
-    items: [...]
+    items_from: 枚举        # 动态扇出：上游每个产物出一个 agent，上游收齐后才开跑
+    prompt: |               # 模板；编排器把该候选的 JSON 追加到末尾，再交给 agent()
+    schema:                 # 写在 stage 级，本 stage 全部 item 共用
+      type: object
+      properties: { notes: { type: string } }
+      required: [notes]
 
-verification:               # → 追加的 pipeline stage / judge panel / 对抗轮次
+verification:               # → 脚本控制流：追加的对抗轮次 / judge panel + pass_rule 分支
   mode: adversarial
   lenses: [正确性, 可复现性]
-  pass_rule: 至少 1 个 lens 判 REFUTED/UNCERTAIN → 该断言降级为"未经证实"，从报告中移除
+  pass_rule: 至少 1 个 lens 判 REFUTED/UNCERTAIN → 该断言降级为「未经证实」，从报告中移除
 
-stop_conditions:            # 计数型，不是时间型
-  - 合并后候选清单为空 → 立即返回 {report_md: "未找到", items: []}，跳过后续阶段
-  - 候选清单 > coverage_cap → 取前 N，并 log(`丢弃 ${n} 个：${names}`)；静默截断视为规格违规
+stop_conditions:            # 计数型，不是时间型；编排器写成早退分支
+  - 合并后候选清单为空 → 立即返回 report_md 为「未找到」且 items 为空数组，跳过后续阶段
+  - 候选清单 > coverage_cap → 取前 N，并 log 丢弃的个数与名字；静默截断视为规格违规
 
-budget: {agents_max: 40}    # → budget.remaining() 守卫 + 静态规模公式
+budget: {agents_max: 40}    # 规模上限。编排器用普通 JS 计数器守——budget 是 token 预算，不是 agent 数
 
 output:                     # → 脚本 return 的形状
   report_md: string
   dropped_count: number     # 被截断丢弃的条目数；>0 时必须在报告末尾声明
-```
+````
 
 ### 7.2 字段准入规则
 
-**每个字段要么直接映射到一个 Workflow 原语，要么是编排器必须逐字 inline 进 agent prompt 的文本。两者都不满足 → 删。**
+**每个字段必须落在三类之一，三类都不是 → 删。**
 
-**明确不收的字段**：逐 item 的 `model`（强制编排器二次判断一个本该继承的值；文档原话 "Default to omitting it"）、逐 item 的 `agentType`（把 agent 注册表泄漏进规格）、`timeline` / `milestones` / `owner` / `risk` / `rollback` / `persona` / `tone` / `success_metrics`（折叠进 `stop_conditions`）、`code_skeleton` / `template`、`open_questions`（折叠进 `stop_conditions` 第一条：非空即 `blocked_on`）。
+| 类 | 内容 |
+|---|---|
+| 1. 映射到一个 Workflow 原语 | `prompt` → `agent()` 第一参数；`id` → `opts.label`；`effort` / `isolation` / `schema` → 同名 `agent()` 选项；`args` → 脚本 `args` 全局 |
+| 2. 编排器逐字 inline 进 agent prompt 的文本 | `shared_brief`、`non_goals`、`prompt` 模板正文 |
+| 3. 编排器必须写成的脚本控制流 | `verification`（多 lens 投票 + `pass_rule` 分支）、`stop_conditions`（早退分支）、`budget.agents_max`（JS 计数器守卫）、`output`（`return` 形状） |
+
+第一版规则只有前两类，结果 `verification` / `stop_conditions` / `output` / `budget` 四个字段按规则字面都该删，实际又必须留——规则漏了「脚本控制流」这一类，删掉的恰好是最有用的字段。
+
+**扇出形态由 `items` / `items_from` 二选一表达**：`items` 是静态清单（工作项现在就知道，逐项写自包含 prompt）；`items_from: <上游 stage 名>` 是动态扇出（工作项由上游产物决定——这正是不出 JS 的理由），`prompt` 写在 stage 级当模板，编排器把该候选的 JSON 追加到末尾。不再有 `shape` 字段：`pipeline` 是跨 stage 共享同一批 items 的组合子（见 §2.3），写成单 stage 的形状编不出确定的代码，而 `items` / `items_from` 已经把信息说完了。
+
+**`stages[].name` 就是 phase 名**，必须出现在 `phases` 里且与 `meta.phases[].title` 逐字一致。编排器在 `agent()` 上写 `opts.phase = stage.name`，**不要用全局 `phase()`**——`pipeline()` / `parallel()` 内部调用全局 `phase()` 有竞态（官方文档原话）。
+
+**`effort` 只有五个取值**：`low | medium | high | xhigh | max`（stage 级默认，item 级覆盖）。**`isolation: worktree` 的触发条件**是「与同批并行 item 会改同一批文件、不隔离就冲突」，不是「会写文件」——每个 worktree 200–500ms 加一份磁盘。
+
+**明确不收的字段**：`shape`（见上）、`depends_on`（不是原语，见 §2.3）、逐 item 的 `model`（强制编排器二次判断一个本该继承的值；文档原话 "Default to omitting it"）、逐 item 的 `agentType`（把 agent 注册表泄漏进规格）、`timeline` / `milestones` / `owner` / `risk` / `rollback` / `persona` / `tone` / `success_metrics`（折叠进 `stop_conditions`）、`code_skeleton` / `template`、`open_questions`（折叠进 `stop_conditions` 第一条：非空即 `blocked_on`）。
 
 ### 7.3 为什么不出可运行 JS（D3 的完整理由）
 
@@ -348,21 +372,23 @@ output:                     # → 脚本 return 的形状
 
 用"规格即脚本大纲"化解"规格太啰嗦"：**字段顺序 = 执行顺序**，Claude 的编译退化成填空，不是翻译。**规定顺序，而不是生成代码。**
 
-### 7.4 硬禁令：反引号
+### 7.4 硬禁令：反引号、`${`、反斜杠
 
-产物正文内**不得出现**反引号、`${`、或 ``` 三反引号。需要嵌套代码块一律用 `~~~`。字段值需要引号就用中文引号或 `「」`，不用 ASCII 双引号包裹含 `${` 的内容。
+产物正文内**不得出现** `` ` ``、`${`、`\`。需要代码片段写进「」；路径用正斜杠；正则用字符类（用 [0-9] 代替 \d）。字段值需要引号就用中文引号或「」，不用 ASCII 双引号包裹含 `${` 的内容。产物**不要 yaml 围栏**——围栏本身就是反引号。
 
-理由：本机 12 个真实 workflow script 全是 `` agent(`${COMMON}...${w.prompt}`, ...)`` 这个形态，中文里一个反引号就断。不写这条，第一次编译就炸。
+理由：本机 12 个真实 workflow script 全是 `` agent(`${COMMON}...${w.prompt}`, ...)`` 这个形态，prompt 原文会被拼进模板字面量。`` ` `` 断串、`${` 进插值是当场炸；`\` 是**静默变转义**——`\d` 变成 `d`、`\n` 变成换行，不报错但语义没了，比语法错误更难发现。所以三者一起禁。不写这条，第一次编译就炸。
+
+**已知代价（见 §10）**：反斜杠禁令让 Windows 路径和正则字面量写不进 prompt。真撞到了，就把约束下放到编译步骤（prompt 用 JSON 字符串字面量嵌入，禁止模板字面量），禁令收窄回 `` ` `` 和 `${`。
 
 ### 7.5 单人任务降级（D4）
 
 识别：估算出的 work item 数 ≤ 1，或输入动词是单人可完成的动作（改个 typo、调个参数、补一行日志）。
 
-行为：**输出模式1 的产物**，前置一行说明：
+行为：**输出模式1 的产物**（照 `${CLAUDE_PLUGIN_ROOT}/skills/goal/SKILL.md` §5 骨架构造，走它的 §7 校验并复制），前置一行说明：
 
 > 这个任务不需要扇出（估算 work item = 1），已降级为 /goal 格式。
 
-**不 pbcopy 模式2 规格**。避免"把一句话膨胀成八段文档"——执行者读 60 行才发现要做一件事。
+产物按 **mode=goal** 标记并 pbcopy，**不 pbcopy 模式2 规格**。§7.4 的禁令不适用于降级产物——反引号是 goal 的判据锚点，剥掉就废了。避免"把一句话膨胀成八段文档"——执行者读 60 行才发现要做一件事。
 
 ### 7.6 幂等
 
@@ -428,6 +454,10 @@ output:                     # → 脚本 return 的形状
 | `disable-model-invocation: true` 在本机是否生效 | 文档里有，未在本机任何 SKILL.md 上实证过。v1 不用它 |
 | 两个 SKILL.md 各自独立演化导致的漂移 | 已知代价。缓解：共享块在两个文件里都标注 `# 共享块 v1 — 改这里必须同步改另一个`，涨到 50 行时抽文件 |
 | `pbcopy` 覆盖用户剪贴板里原有的无关内容 | 已接受（D6）。若输入来自 `pbpaste` 则无损失；若来自 `@文件` 则会覆盖 |
+| 反斜杠禁令的代价 | Windows 路径、正则字面量（`\d`）写不进 prompt。**已知代价**，§7.4 写了收窄路径：真撞到就把约束下放到编译步骤，禁令收窄回 `` ` `` 和 `${` |
+| 编译端是否照 §7.2 的规则执行（`opts.phase`、prompt 不进模板字面量） | **未验证**。规格只能把约束写死在自己身上，编排器那一步是另一个模型在跑，要拿真实任务编译一次才算数 |
+| flow 的校验只有子串 / 正则，不解析 YAML | `verify-clipboard.py` 不查 YAML 合法性、`required ⊆ properties`、`items_from` 指向的上游 stage 是否存在。stdlib 无 YAML 解析器，不想为此加依赖；真出问题再上 `check.py` 的 flow 模式 |
+| 大任务拆多个 workflow 顺序跑、中断后 resume | **v1 不覆盖**。规格的线性 `stages` 隐含「一次跑完」；官方建议大任务拆多个 workflow、中间人看一眼。`workflow()` / `resumeFromRunId` / `journal.jsonl` 都没进规格，等真有需要再加 |
 
 ---
 

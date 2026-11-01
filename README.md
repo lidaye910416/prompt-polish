@@ -58,14 +58,16 @@ flow 模式同理，规格只用线性 `stages`：Workflow 只有 `pipeline`（�
 `check.py` 是唯一有真正逻辑的部分，纯 stdlib：
 
 ```bash
-python3 scripts/check.py --selftest     # 16 条断言
+python3 scripts/check.py --selftest
 ```
 
-产物流向验收（`PASS` = 剪贴板里是合法产物：幂等标记、六段齐全、≤4000 字符、有轮次上限和 `exit=` 证据 token）：
+产物流向验收：
 
 ```bash
 python3 scripts/verify-clipboard.py goal   # flow 模式换成 flow
 ```
+
+`PASS` = 剪贴板里是合法产物。goal：幂等标记、六段齐全、≤4000 字符、有轮次上限和 `exit=` 证据 token。flow：幂等标记、核心字段齐、扇出形态二选一到位、`effort` 在枚举内、正文无反引号 / `${` / 反斜杠（flow 产物是裸 YAML，不带围栏）。
 
 本地开发用软链，改完 `/reload-plugins`：
 

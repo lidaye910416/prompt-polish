@@ -20,7 +20,8 @@ MODE_MARKERS = {"goal": "mode=goal", "flow": "mode=flow"}
 # Labels may carry a parenthetical before the colon (「验收（在 /path 下逐条运行；…）：
 # 」is the normal shape), so match the same way check.py does rather than literally.
 GOAL_LABELS = ["目标", "范围", "约束", "验收", "上限"]
-FLOW_FIELDS = ["# workflow-spec/v1", "goal:", "shared_brief:", "stages:", "items:", "stop_conditions:"]
+FLOW_FIELDS = ["# workflow-spec/v1", "goal:", "shared_brief:", "stages:", "stop_conditions:"]
+EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 
 def clipboard():
@@ -57,6 +58,12 @@ def main():
         missing = [f for f in FLOW_FIELDS if f not in text]
         if missing:
             failures.append(f"缺字段 {missing}")
+        # 扇出形态是 items / items_from 二选一，至少要有一个
+        if "items:" not in text and "items_from:" not in text:
+            failures.append("缺 items / items_from——没有扇出形态")
+        bad = sorted({e for e in re.findall(r"(?m)^\s*effort:\s*(\S+)", text) if e not in EFFORTS})
+        if bad:
+            failures.append(f"effort 取值不在枚举内：{bad}，只能是 {sorted(EFFORTS)}")
 
     if mode == "goal":
         n = len(text)
@@ -68,9 +75,11 @@ def main():
             failures.append("没有证据格式段（exit= token）")
 
     if mode == "flow":
-        hits = re.findall(r"`|\$\{|\n```", text)
+        # 与 SKILL.md §7 的禁令逐字一致：反引号、${、反斜杠。产物是裸 YAML，没有围栏，
+        # 所以这里扫全文就是扫正文。
+        hits = re.findall(r"`|\$\{|\\", text)
         if hits:
-            failures.append(f"产物正文出现反引号族字符 {len(hits)} 处——编译成 JS 会断")
+            failures.append(f"产物正文出现禁用字符 {len(hits)} 处（反引号 / ${{ / 反斜杠）——拼进模板字面量会断串或静默变转义")
 
     if failures:
         print("FAIL")
