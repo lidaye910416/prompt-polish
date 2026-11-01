@@ -45,6 +45,7 @@ allowed-tools: Bash(pbpaste), Bash(pbcopy), Bash(cat *), Bash(grep *), AskUserQu
 - **保留用户原话里的每一条祈使/否定句**（要/必须/不要/禁止/先…再…/别/未经允许不要），**逐字搬运**，搬进 `non_goals` 或对应 work item 的 prompt。
 - **不发明用户没提的需求。** 唯一合法的四种填空：目标文件路径 / 技术栈 / 测试命令 / 验收阈值。
 - **形容词 → 可观察动作。** 黑名单：`优化 完善 改进 提升 更好 合理 优雅 高效 简洁 干净 清晰 健壮 稳定 成熟 最佳 完美 流畅 全面 彻底 深入 系统性地 梳理 治理 收敛 尽量 尽可能 适当 酌情 视情况 建议 尝试 探索` / `clean elegant idiomatic robust scalable optimal better properly correctly thoroughly polished comprehensive sensible reasonable appropriate seamless`
+- **验证命令不得依赖工作区初始干净**。「git diff → 无输出」式期望在脏工作区必挂（让它为空的唯一办法是回滚）。改用基线对比（开工先贴基线，写「与基线逐行一致」；只用于输出稳定的命令）或计数形式（wc -l 输出为 0）。
 - **规模自适应**：输入本身是单人可完成的动作 → 见 §8 降级。输入已隐含多角度（"调研"、"全面审查"、"对比几种方案"）才走本模式。
 
 <!-- /共享块 -->

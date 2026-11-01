@@ -15,11 +15,10 @@ import re
 import subprocess
 import sys
 
+import check  # 同目录；goal 契约只有 check.py 一份真相，这里不抄第二份正则
+
 MODE_MARKERS = {"goal": "mode=goal", "flow": "mode=flow"}
 
-# Labels may carry a parenthetical before the colon (「验收（在 /path 下逐条运行；…）：
-# 」is the normal shape), so match the same way check.py does rather than literally.
-GOAL_LABELS = ["目标", "范围", "约束", "验收", "上限"]
 FLOW_FIELDS = ["# workflow-spec/v1", "goal:", "shared_brief:", "stages:", "stop_conditions:"]
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
@@ -45,15 +44,9 @@ def main():
         failures.append(f"没找到幂等标记「{marker}」——剪贴板里不是润色产物")
 
     if mode == "goal":
-        missing = [
-            label
-            for label in GOAL_LABELS
-            if not re.search(rf"(?m)^{label}[^\n]{{0,80}}[：:]", text)
-        ]
-        if missing:
-            failures.append(f"缺段落 {missing}")
-        if not re.search(r"(?m)^完成\s*=", text):
-            failures.append("缺【完成=】行")
+        result = check.check(check.canonicalize(text))
+        if result is not None:
+            failures.append(result[1])
     else:
         missing = [f for f in FLOW_FIELDS if f not in text]
         if missing:
@@ -64,17 +57,6 @@ def main():
         bad = sorted({e for e in re.findall(r"(?m)^\s*effort:\s*(\S+)", text) if e not in EFFORTS})
         if bad:
             failures.append(f"effort 取值不在枚举内：{bad}，只能是 {sorted(EFFORTS)}")
-
-    if mode == "goal":
-        n = len(text)
-        if n > 4000:
-            failures.append(f"{n} 字符，超过 /goal 上限 4000")
-        if not re.search(r"(?m)^上限[：:]\s*\d+\s*轮", text):
-            failures.append("没有数字轮次上限")
-        if "exit=" not in text:
-            failures.append("没有证据格式段（exit= token）")
-
-    if mode == "flow":
         # 与 SKILL.md §7 的禁令逐字一致：反引号、${、反斜杠。产物是裸 YAML，没有围栏，
         # 所以这里扫全文就是扫正文。
         hits = re.findall(r"`|\$\{|\\", text)

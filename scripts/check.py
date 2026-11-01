@@ -20,7 +20,7 @@ import sys
 MAX_LEN = 4000  # /goal hard cap; the CLI reports "Goal condition is limited to 4000 characters"
 
 SECTIONS = ["目标", "范围", "约束", "验收", "上限"]  # must appear exactly once each
-DONE_RE = re.compile(r"(?m)^完成\s*=")  # must appear exactly once
+DONE_RE = re.compile(r"(?m)^完成\s*[=＝]")  # must appear exactly once; 全角 ＝ 是中文输入法常态
 
 TERMINATORS = ["证据格式", "完成", "目标", "范围", "约束", "验收", "上限"]
 ITEM_RE = re.compile(r"(?m)^\d+[.)、]")
@@ -39,6 +39,15 @@ BANNED = re.compile(
 )
 PLACEHOLDERS = re.compile(r"TODO|待填|待补充|占位|\?\?\?|xxx", re.IGNORECASE)
 
+# 验收期望结果里的「无输出」类不可判定绝对式。这类期望在脏工作区必挂（脏是日常
+# 常态），而让它为空的唯一办法（回滚）又被约束禁止 = 死锁。§4 的可数形式
+# （wc -l → 输出为 0）和基线对比（→ 与基线逐行一致）都不在此列。
+UNDECIDABLE = re.compile(
+    r"无输出|无任何输出|没有任何输出|完全没有输出|应无输出|空输出|零输出"
+    r"|输出(?:应|必须|要)?(?:为|是)空"  # 输出为空 / 输出应为空 / 输出必须为空；「输出为 0」不命中
+    r"|零告警|无告警|绝对无|100%\s*覆盖"
+)
+
 
 def canonicalize(raw):
     """Normalize the way /goal does before counting characters."""
@@ -52,11 +61,13 @@ def fail(code, msg):
 
 
 def section_count(text, label):
-    """How many lines start with this section label and reach a colon within 80 chars.
+    """How many lines start with this section label and reach a colon on the same line.
 
-    The 80-char window is what lets 「验收（在 /path 下逐条运行；…）：」 pass.
+    No char window: 「验收（在 /path 下逐条运行；…基线…）：」 headers easily run past
+    80 chars, and block() already matches the same shape with no window. Keep the
+    two in sync — a header one accepts and the other doesn't is a nasty class of bug.
     """
-    return len(re.findall(rf"(?m)^{label}[^\n]{{0,80}}[：:]", text))
+    return len(re.findall(rf"(?m)^{label}[^\n]*[：:]", text))
 
 
 def block(text, start, terminators):
@@ -117,6 +128,18 @@ def check(text):
             "评估器只能读 transcript，它需要把「命令 + 声称结果」配成对才能判定。"
         )
 
+    for line in acceptance.split("\n"):
+        if "→" not in line:
+            continue
+        expected = re.sub(r"`[^`]*`", "", line.split("→", 1)[1])
+        hit = UNDECIDABLE.search(expected)
+        if hit:
+            return 1, (
+                f"错误：【验收】期望「{hit.group(0)}」是不可判定绝对式。"
+                "「无输出」在脏工作区必挂，唯一让它为空的办法（回滚）又被约束禁止 = 死锁。"
+                "改写成基线对比（→ 与基线逐行一致）或计数形式（| wc -l → 输出为 0）。"
+            )
+
     scope = block(text, "范围", ["约束", "验收", "证据格式", "完成", "上限"])
     if len(ITEM_RE.findall(scope)) == 0:
         return 1, "错误：【范围】里没有编号条目。扇出任务里这是唯一能识破「只做了 1/4」的结构。"
@@ -150,9 +173,9 @@ GOOD = """<!-- polished-by: prompt-polish mode=goal v1 -->
 - 禁止修改 auth.py 的任何一行
 - 禁止通过删除或跳过测试、放宽断言、降低覆盖率来回滚来满足本条件；出现任一即视为未完成
 
-验收（在 /Users/jasonlee/x 下逐条运行；把每条命令与其完整原始输出原样贴进对话）：
+验收（在 /Users/jasonlee/x 下逐条运行；标注「与基线逐行一致」的条目开工先跑同一条命令贴基线、结束时比对；把每条命令与其完整原始输出原样贴进对话）：
 1. `pytest -q tests/auth.py` → 退出码 0 且输出含 `6 passed`
-2. `git diff --name-only -- auth.py` → 无输出
+2. `git diff --name-only -- auth.py` → 与基线逐行一致
 
 证据格式：===验收输出=== <stdout+stderr 原文> exit=0 ===/验收输出===
 没有这段输出即视为未完成。代码写完但没跑、没贴不算完成。
@@ -171,12 +194,7 @@ def pad_to(text, n):
 ACC_LINE = [ln for ln in GOOD.split("\n") if ln.startswith("验收（")][0]
 
 # 中文边界用例。每一行的期望值都来自实际探测，不是推断。
-#
-# 两个已知缺陷（本轮禁止改动判断逻辑，故只记录、不写成断言——把 bug 固化成
-# 断言等于让它变成契约）：
-#   1. 段标签括注超过 80 字符会被漏检（section_count 的窗口太窄）。真实润色
-#      输出如果把「每条命令在哪跑、怎么贴」写得很长，很容易踩到。
-#   2. 「完成＝」全角等号不被识别为完成行，只认半角 =。中文用户很可能打全角。
+# 段标签长括注（曾被 80 字符窗口漏检）和全角「＝」（曾只认半角）已修，各留一条断言锁住。
 CHINESE_EDGE_CASES = {
     # — 超过 4000 字符 —
     "长输入刚好 4000": (pad_to(GOOD, 4000), 0),
@@ -184,9 +202,11 @@ CHINESE_EDGE_CASES = {
     # — 段落标签用全角括号 / 全角冒号 —
     "验收段用全角括号加全角冒号": (GOOD.replace(ACC_LINE, "验收（把完整原始输出贴进对话）："), 0),
     "验收段用纯全角冒号": (GOOD.replace(ACC_LINE, "验收："), 0),
-    "验收括注 60 字符仍在 80 窗口内": (GOOD.replace(ACC_LINE, "验收（" + "长" * 60 + "）："), 0),
+    "验收括注 60 字符": (GOOD.replace(ACC_LINE, "验收（" + "长" * 60 + "）："), 0),
+    "验收括注 150 字符不再漏检": (GOOD.replace(ACC_LINE, "验收（" + "长" * 150 + "）："), 0),
     "验收段缩进两空格": (GOOD.replace("\n" + ACC_LINE, "\n  " + ACC_LINE), 1),
-    "完成行用全角等号": (GOOD.replace("完成=", "完成＝"), 1),
+    "完成行用全角等号": (GOOD.replace("完成=", "完成＝"), 0),
+    "验收期望写在反引号内放行": (GOOD.replace("→ 与基线逐行一致", "→ `无输出`"), 0),
     # — tab 缩进混在正文中间 —
     "正文中间夹 tab 破坏段标签": (GOOD.replace("目标：tests", "目\t标：\ttests"), 1),
     "行尾 tab 被 rstrip 吃掉": (GOOD + "\t\n", 0),
@@ -218,6 +238,8 @@ def selftest():
         "missing-done": (GOOD.replace("完成=", "完成为", 1), 1),
         "missing-bound": (GOOD.replace("上限：12 轮", "上限：尽快"), 1),
         "no-arrow": (GOOD.replace("→ 退出码 0 且输出含 `6 passed`", "`6 passed`"), 1),
+        "undecidable-result": (GOOD.replace("→ 与基线逐行一致", "→ 无输出"), 1),
+        "undecidable-variant": (GOOD.replace("→ 与基线逐行一致", "→ 输出应为空"), 1),
         "no-evidence-token": (GOOD.replace("exit=0", "退出码0"), 1),
         "no-forbid": (re.sub(r"约束：\n(?:- .*\n)+", "", GOOD), 1),
         "banned-word": (GOOD.replace("在 tests/auth.py 补 6 条用例", "优化 tests/auth.py"), 1),
