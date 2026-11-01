@@ -118,6 +118,7 @@ output:                     # → 脚本 return 的形状
 
 - `items:` 静态清单——工作项现在就知道，逐项写自包含的 `prompt`。
 - `items_from: <上游 stage 名>`——工作项由上游产物决定（这正是不出 JS 的理由）。上游收齐后逐项扇出；`prompt` 写在 stage 级当模板，编排器把该候选的 JSON 追加到末尾。
+- **合成步（fan-in）走 `items` 的静态单 item。**「把上游全部产物收拢成一份结论」不是逐项扇出——`items_from` 给每个上游产物各开一个 agent，表达不了收拢。写成单 item，prompt 里写明「编排器把上游 <stage 名> 的全部产物逐条追加到本 prompt 末尾」，上游 stage 的 barrier 保证收齐。
 
 **stage 之间默认 barrier**（`await` 完上一个再进下一个）。只有相邻两个 stage 的 items 一一对应时，编排器才可以把它们合成一个 `pipeline(items, s1, s2)` 省掉 barrier——`pipeline` 是跨 stage 共享同一批 items 的组合子，**不是单个 stage 的形状**。
 
