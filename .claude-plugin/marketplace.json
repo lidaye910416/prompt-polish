@@ -15,6 +15,16 @@
       "license": "MIT",
       "version": "0.1.0",
       "source": "./"
+    },
+    {
+      "name": "zh-natural",
+      "description": "让 Claude Code 的中文回复更自然：output style 约束主循环的文风，SubagentStart hook 把同一份规则喂给子 agent",
+      "author": {
+        "name": "jasonlee"
+      },
+      "license": "MIT",
+      "version": "0.1.0",
+      "source": "./plugins/zh-natural"
     }
   ]
 }

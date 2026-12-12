@@ -1,0 +1,10 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "zh-natural",
+  "version": "0.1.0",
+  "description": "让 Claude Code 的中文回复更自然：output style 约束主循环的文风，SubagentStart hook 把同一份规则喂给子 agent",
+  "author": {
+    "name": "jasonlee"
+  },
+  "license": "MIT"
+}
