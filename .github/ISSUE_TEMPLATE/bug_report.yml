@@ -1,0 +1,41 @@
+name: Bug 报告
+description: 报告 prompt-polish 的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 出了什么问题
+      description: 期望的行为 vs 实际的行为
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 怎么复现
+      description: 完整的命令或操作步骤
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: 相关输出
+      description: 报错信息、check.py 的输出、产物全文
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Claude Code 版本
+      placeholder: claude --version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统
+      placeholder: macOS 15.3
+      description: 剪贴板回路依赖 macOS 的 pbcopy，Linux 与 Windows 跑不了
+    validations:
+      required: true

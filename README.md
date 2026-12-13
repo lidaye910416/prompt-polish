@@ -22,6 +22,17 @@ claude plugin install prompt-polish@jasonlee-plugins
 
 > macOS only：读写剪贴板用 `pbcopy` / `pbpaste`。
 
+## 这个市场里还有别的插件
+
+| 插件 | 作用 | 装法 |
+|---|---|---|
+| **prompt-polish**（本插件） | 把提示词改写成完成条件串或 Workflow 任务规格 | 见上 |
+| **zh-natural** | 让 Claude Code 的中文回复更自然 | `claude plugin install zh-natural@jasonlee-plugins` |
+
+另一个插件 **quota-sentinel**（显示大模型套餐的 5 小时与一周限额，额度接近耗尽时自动登记恢复提醒）
+在 2026-12-13 拆成了独立仓库：[lidaye910416/quota-sentinel](https://github.com/lidaye910416/quota-sentinel)，
+装法是 `claude plugin install quota-sentinel@quota-sentinel`。
+
 ## 用法
 
 复制提示词，然后：
@@ -74,6 +85,17 @@ python3 scripts/verify-clipboard.py goal   # flow 模式换成 flow
 ```bash
 ln -s "$(pwd)" ~/.claude/skills/prompt-polish
 ```
+
+## 参与开发
+
+分支模型是 `main` + `develop`：
+
+```
+feature/xxx  --PR-->  develop  --release PR-->  main
+```
+
+`main` 是已发布版本，只接受来自 `develop` 的 PR，禁止直推。详细的提交规范、验证命令、
+以及改 SKILL.md 时要注意的同步点，看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可
 

@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 校验器自检
+        run: python3 scripts/check.py --selftest
+
+      - name: 插件清单校验
+        run: |
+          # marketplace.json 与 plugin.json 是 JSON，用标准库解析即可；
+          # `claude plugin validate` 需要 Claude Code 环境，CI 上跑不了。
+          python3 - <<'PY'
+          import json, pathlib
+          for path in pathlib.Path(".claude-plugin").glob("*.json"):
+              data = json.loads(path.read_text())
+              assert data.get("name"), f"{path} 缺少 name"
+              print(f"{path} OK")
+          PY
+
+  clipboard:
+    # verify-clipboard.py 依赖 macOS 的 pbcopy，只有 macOS runner 能跑。
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 剪贴板回路验收
+        run: python3 scripts/verify-clipboard.py
