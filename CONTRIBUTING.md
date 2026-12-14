@@ -69,4 +69,4 @@ claude plugin validate --strict .
 所以 `skills/` 直接被当成本插件的技能目录。市场清单 `.claude-plugin/marketplace.json`
 另有一份，声明这个市场里有哪些插件。
 
-`plugins/zh-natural/` 是同市场下的另一个插件，独立目录、独立清单。
+同作者的另外两个插件（quota-sentinel、zh-natural）已拆成独立仓库，跟本仓库没有代码关系。

@@ -22,16 +22,16 @@ claude plugin install prompt-polish@jasonlee-plugins
 
 > macOS only：读写剪贴板用 `pbcopy` / `pbpaste`。
 
-## 这个市场里还有别的插件
+## 同一作者的其他插件
+
+另外两个插件已拆成独立仓库，各有各的市场：
 
 | 插件 | 作用 | 装法 |
 |---|---|---|
-| **prompt-polish**（本插件） | 把提示词改写成完成条件串或 Workflow 任务规格 | 见上 |
-| **zh-natural** | 让 Claude Code 的中文回复更自然 | `claude plugin install zh-natural@jasonlee-plugins` |
+| **quota-sentinel** | 显示大模型套餐的 5 小时与一周限额，额度接近耗尽时自动登记恢复提醒 | `claude plugin marketplace add lidaye910416/quota-sentinel` 后 `claude plugin install quota-sentinel@quota-sentinel` |
+| **zh-natural** | 让 Claude Code 的中文回复更自然 | `claude plugin marketplace add lidaye910416/zh-natural` 后 `claude plugin install zh-natural@zh-natural` |
 
-另一个插件 **quota-sentinel**（显示大模型套餐的 5 小时与一周限额，额度接近耗尽时自动登记恢复提醒）
-在 2026-12-13 拆成了独立仓库：[lidaye910416/quota-sentinel](https://github.com/lidaye910416/quota-sentinel)，
-装法是 `claude plugin install quota-sentinel@quota-sentinel`。
+它们跟本插件没有代码关系，只是作者相同，所以放同一页方便找。
 
 ## 用法
 

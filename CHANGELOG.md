@@ -33,13 +33,17 @@
 - hook 只能改上下文、不能替模型决策
 - Workflow 编排器只有 `pipeline` 与 `parallel` 两种组合子
 
-### 四、同市场下的其它插件
+### 四、同作者的其他插件
 
-本仓库的市场名是 `jasonlee-plugins`，目前包含两个插件：
+本仓库的市场名是 `jasonlee-plugins`，现在只包含 prompt-polish 一个插件。
 
-- **prompt-polish**（本插件，仓库根即插件根）
-- **zh-natural**：让 Claude Code 的中文回复更自然
+另外两个插件已拆成独立仓库，跟本插件没有代码关系：
 
-`quota-sentinel`（显示套餐配额并在额度接近耗尽时自动登记恢复提醒）已于 2026-12-13 拆成独立仓库
-[lidaye910416/quota-sentinel](https://github.com/lidaye910416/quota-sentinel)，插件 id 是
-`quota-sentinel@quota-sentinel`。本仓库的 `marketplace.json` 里不再有它的条目。
+- **quota-sentinel**（显示套餐配额并在额度接近耗尽时自动登记恢复提醒）：2026-12-13 拆出，
+  [lidaye910416/quota-sentinel](https://github.com/lidaye910416/quota-sentinel)，
+  插件 id `quota-sentinel@quota-sentinel`
+- **zh-natural**（让 Claude Code 的中文回复更自然）：2026-12-14 拆出，
+  [lidaye910416/zh-natural](https://github.com/lidaye910416/zh-natural)，
+  插件 id `zh-natural@zh-natural`
+
+本仓库的 `marketplace.json` 里不再有它们的条目。
