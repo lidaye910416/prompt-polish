@@ -80,11 +80,15 @@ python3 scripts/verify-clipboard.py goal   # flow 模式换成 flow
 
 `PASS` = 剪贴板里是合法产物。goal：幂等标记、六段齐全、≤4000 字符、有轮次上限和 `exit=` 证据 token。flow：幂等标记、核心字段齐、扇出形态二选一到位、`effort` 在枚举内、正文无反引号 / `${` / 反斜杠（flow 产物是裸 YAML，不带围栏）。
 
-本地开发用软链，改完 `/reload-plugins`：
+本地开发：克隆本仓库后直接改，改完提交并推送，再更新已装的插件：
 
 ```bash
-ln -s "$(pwd)" ~/.claude/skills/prompt-polish
+git push
+claude plugin update prompt-polish@jasonlee-plugins   # 需要重启 Claude Code 才生效
 ```
+
+装的时候用的是 GitHub 源，所以本机跑的版本就是远端那份。改代码想立刻看到效果，
+可以先在本地跑 `scripts/check.py --selftest` 验证产物格式，不必每次都装。
 
 ## 参与开发
 
